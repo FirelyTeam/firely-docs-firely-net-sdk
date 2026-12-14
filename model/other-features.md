@@ -51,3 +51,35 @@ The `DataType` type (an abstract class) is used when the coded property is a cho
 
 The `ICode<T>` interface extends the `ICode` interface, which includes a single method, `ToCodings()`. This method returns the coded contents as a list of `Coding` instances. The conversion of coded types to `Coding` follows the guidelines outlined in the [FHIR Terminologies documentation](https://hl7.org/fhir/terminologies.html#4.1).
 
+## The `IConformanceResource` and `IVersionableConformanceResource` Interfaces
+
+FHIR canonical resources are the conformance, terminology and knowledge resources that are identified by a canonical url, such as `StructureDefinition`, `ValueSet`, `Questionnaire`, `Library` and `Measure`. Their POCOs implement `IConformanceResource`, and those that also have a business version implement `IVersionableConformanceResource`. Both interfaces are defined in `Hl7.Fhir.Base`, so code that uses them works the same way for every FHIR version.
+
+`IConformanceResource` gives access to the metadata that canonical resources share: `Url`, `Name`, `Status`, `Experimental`, `Date`, `Publisher`, `Contact`, `Description`, `UseContext` and `Purpose`, each primitive also as an `...Element` property (such as `UrlElement`). `IVersionableConformanceResource` extends it with `Version` and `VersionElement`.
+
+Use a type check to find out what a resource supports:
+
+| Question | Check |
+|---|---|
+| Is this a canonical resource? | `resource is IConformanceResource`, or `ModelInfo.IsConformanceResource(type)` |
+| Does it have a business version? | `resource is IVersionableConformanceResource` |
+
+For example, to stamp a package version on every canonical resource that has a version:
+
+```csharp
+foreach (var resource in resources)
+{
+    if (resource is IVersionableConformanceResource versionable)
+        versionable.Version = packageVersion;
+}
+```
+
+A type implements `IVersionableConformanceResource` only if it has a single string `version` element, so `Version` can always be set through this interface. Some canonical resources do not have every member of `IConformanceResource`. For example, R4 `ChargeItemDefinition` has no `name`, and R5 `EvidenceReport` has neither `name` nor `version`. For such members the getter returns `null` (or an empty list) and the setter throws a `NotImplementedException`. If you need to know whether a member is backed by a real element, check the class mapping (see [Model metadata](model-metadata)).
+
+The SDK also relies on these interfaces when it resolves canonical urls: `InMemoryResourceResolver` and the summary-based sources such as `DirectorySource` index resources by canonical url (and version) through them. A canonical resource that implements these interfaces can therefore be resolved by its canonical url.
+
+A few things differ between FHIR versions:
+
+- **NamingSystem** has no `url` element before R5. In STU3, R4 and R4B its `Url` returns the preferred `uniqueId` (or the first one), and setting it throws. From R5 on it has a real `url` and `version` and is versionable.
+- **MedicationKnowledge** in R5 and later is a canonical resource according to the specification, but has neither `url` nor `version`. It implements `IConformanceResource`, but not `IVersionableConformanceResource`, and setting `Url` throws.
+- **R5 and later** also have the generated `ICanonicalResource` and `IMetadataResource` interfaces, which follow the specification's CanonicalResource and MetadataResource definitions and expose more members, such as `Title`, `Jurisdiction` and `Copyright`. `ICanonicalResource` derives from `IConformanceResource`. `StructureDefinition`, `ValueSet`, `CodeSystem` and `CapabilityStatement` are shared between R4 and later in the `Hl7.Fhir.Conformance` assembly, so they implement `IVersionableConformanceResource` but not the version-specific `ICanonicalResource`. Use `IConformanceResource` and `IVersionableConformanceResource` if your code should cover all canonical resources, or more than one FHIR version.
